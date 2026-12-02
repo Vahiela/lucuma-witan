@@ -141,16 +141,6 @@
       img.className = "lightbox-img";
       img.alt = cur().alt;
       img.src = full(cur());
-      const bar = document.createElement("div");
-      bar.className = "lightbox-bar";
-      const mk = (label, fn) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "button button--small";
-        b.textContent = label;
-        b.addEventListener("click", fn);
-        return b;
-      };
       const step = (d) => { go(d); clearTimeout(timer); img.alt = cur().alt; img.src = full(cur()); };
       const close = () => {
         document.removeEventListener("keydown", key);
@@ -164,15 +154,15 @@
         else if (e.key === "ArrowLeft") step(-1);
         else if (e.key === "ArrowRight") step(1);
       };
-      bar.append(mk("Previous", () => step(-1)), mk("Close", close), mk("Next", () => step(1)));
-      panel.append(img, bar);
+      panel.append(img);
       box.append(panel);
-      box.addEventListener("click", (e) => { if (e.target === box) close(); });
+      box.addEventListener("click", close);   // a click anywhere closes it
       document.addEventListener("keydown", key);
       document.body.append(box);
       document.body.classList.add("lightbox-open");
       lb = box;
-      bar.children[1].focus();
+      box.tabIndex = -1;
+      box.focus();
     };
     frame.addEventListener("pointerup", (e) => release(e, false));
     frame.addEventListener("pointercancel", (e) => release(e, true));
