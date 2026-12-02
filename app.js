@@ -46,6 +46,7 @@
     track.append(tail);
     let pos = 1 + Math.floor(Math.random() * n), timer = 0, stopped = false;   // a random first picture, then in order
     let drag = null;   // { id, x0, t0, dx, moved } while a pointer is down
+    let lb = null;   // the enlarged picture, while one is open
 
     const show = (el) => {
       if (el.dataset.src && !el.getAttribute("src")) el.src = el.dataset.src;
@@ -71,7 +72,7 @@
     };
     const schedule = () => {
       clearTimeout(timer);
-      if (!stopped && !drag && !document.hidden) timer = setTimeout(() => go(1), DELAY);
+      if (!stopped && !drag && !lb && !document.hidden) timer = setTimeout(() => go(1), DELAY);
     };
     const go = (step) => {
       settle();
@@ -113,9 +114,65 @@
         else if (d.dx > w * 0.15 || (fast && d.dx > 0)) go(-1);
         else { place(true); schedule(); }
       } else {
-        const r = frame.getBoundingClientRect();
-        go(e.clientX < r.left + r.width / 2 ? -1 : 1);
+        const r = frame.getBoundingClientRect(), f = (e.clientX - r.left) / r.width;
+        if (f < 1 / 3) go(-1);
+        else if (f > 2 / 3) go(1);
+        else enlarge();   // the middle third shows the picture big
       }
+    };
+    frame.addEventListener("pointermove", (e) => {   // zoom cursor over the middle third
+      if (drag) return;
+      const r = frame.getBoundingClientRect(), f = (e.clientX - r.left) / r.width;
+      frame.classList.toggle("is-middle", f >= 1 / 3 && f <= 2 / 3 && !e.target.closest("[data-play]"));
+    });
+    const enlarge = () => {
+      if (lb) return;
+      clearTimeout(timer);
+      const cur = () => slides[((pos - 1) % n + n) % n];
+      const full = (el) => (el.dataset.src || el.getAttribute("src")).replace("assets/hero/", "assets/hero/full/");
+      const box = document.createElement("div");
+      box.className = "lightbox";
+      box.setAttribute("role", "dialog");
+      box.setAttribute("aria-modal", "true");
+      box.setAttribute("aria-label", "Picture, enlarged");
+      const panel = document.createElement("div");
+      panel.className = "panel lightbox-panel";
+      const img = document.createElement("img");
+      img.className = "lightbox-img";
+      img.alt = cur().alt;
+      img.src = full(cur());
+      const bar = document.createElement("div");
+      bar.className = "lightbox-bar";
+      const mk = (label, fn) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "button button--small";
+        b.textContent = label;
+        b.addEventListener("click", fn);
+        return b;
+      };
+      const step = (d) => { go(d); clearTimeout(timer); img.alt = cur().alt; img.src = full(cur()); };
+      const close = () => {
+        document.removeEventListener("keydown", key);
+        box.remove();
+        document.body.classList.remove("lightbox-open");
+        lb = null;
+        schedule();
+      };
+      const key = (e) => {
+        if (e.key === "Escape") close();
+        else if (e.key === "ArrowLeft") step(-1);
+        else if (e.key === "ArrowRight") step(1);
+      };
+      bar.append(mk("Previous", () => step(-1)), mk("Close", close), mk("Next", () => step(1)));
+      panel.append(img, bar);
+      box.append(panel);
+      box.addEventListener("click", (e) => { if (e.target === box) close(); });
+      document.addEventListener("keydown", key);
+      document.body.append(box);
+      document.body.classList.add("lightbox-open");
+      lb = box;
+      bar.children[1].focus();
     };
     frame.addEventListener("pointerup", (e) => release(e, false));
     frame.addEventListener("pointercancel", (e) => release(e, true));
