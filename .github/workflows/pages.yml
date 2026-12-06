@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -24,6 +24,47 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Publish counted manager download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          manager="$(python3 -c 'import re; print(re.search(r"data-manager-url=\"(downloads/Lucuma-Manager-[0-9]+\.[0-9]+\.[0-9]+\.msi)\"", open("index.html").read()).group(1))')"
+          filename="${manager##*/}"
+          version="${filename#Lucuma-Manager-}"
+          version="${version%.msi}"
+          tag="manager-v$version"
+          (cd downloads && sha256sum --check "$filename.sha256")
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Lucuma Manager $version" --notes "Official Windows installer and SHA-256 checksum." --latest=false
+          fi
+          for file in "$manager" "$manager.sha256"; do
+            name="${file##*/}"
+            assets="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets')"
+            if ! jq -e --arg name "$name" 'any(.[]; .name == $name)' <<< "$assets" >/dev/null; then
+              gh release upload "$tag" "$file" --repo "$GITHUB_REPOSITORY"
+            fi
+            digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq ".assets[] | select(.name == \"$name\" and .state == \"uploaded\") | .digest")"
+            expected="sha256:$(sha256sum "$file" | cut -d ' ' -f 1)"
+            if [[ "$digest" != "$expected" ]]; then
+              echo "::error::Release asset digest mismatch or unavailable: $name. Refusing to deploy an unverified installer."
+              exit 1
+            fi
+          done
+          # Rewrite only the deployment copy; keep the source and signed update manifests unchanged.
+          export MANAGER_PATH="$manager"
+          export MANAGER_RELEASE_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$filename"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          page = Path("index.html")
+          html = page.read_text(encoding="utf-8")
+          page.write_text(html.replace(os.environ["MANAGER_PATH"], os.environ["MANAGER_RELEASE_URL"]), encoding="utf-8")
+          PY
+          echo "Manager download: $MANAGER_RELEASE_URL" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
