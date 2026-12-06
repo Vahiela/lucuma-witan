@@ -82,3 +82,33 @@ jobs:
         uses: actions/deploy-pages@v4
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
+
+      - name: Verify live manager download link
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="$(python3 -c 'import re; print(re.search(r"data-manager-url=\"([^\"]+)\"", open("index.html").read()).group(1))')"
+          for attempt in {1..12}; do
+            if curl -fsSL --max-time 20 "${SITE_URL%/}/?verify=$GITHUB_RUN_ID-$attempt" -o /tmp/lucuma-live.html && python3 -c 'import sys; from html.parser import HTMLParser
+          class Check(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.root = None
+                  self.links = []
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  if tag == "html": self.root = a.get("data-manager-url")
+                  if tag == "a" and "data-manager-download" in a: self.links.append(a.get("href"))
+          p = Check()
+          p.feed(open("/tmp/lucuma-live.html").read())
+          print("Live manager URL:", p.root, "Download links:", p.links)
+          assert p.root == sys.argv[1] and p.links and all(v == sys.argv[1] for v in p.links)' "$expected"; then
+              echo "Verified live manager download URL: $expected" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Public website does not yet serve the counted download URL"
+          exit 1
